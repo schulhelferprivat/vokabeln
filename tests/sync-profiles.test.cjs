@@ -8,6 +8,8 @@ const html = readFileSync(new URL('../index.html', `file://${__filename}`), 'utf
 const functionNames = [
   'uid', 'normalizeTimestamp', 'normalizeDeletedCardTimestamps', 'pruneDeletedCardTimestamps',
   'normalizeCardFlair', 'normalizeCard', 'normalizeSyncState', 'getLocalSyncStateSnapshot',
+  'hasCardContent', 'setCardImages', 'cardImageMimeType', 'normalizeCardImage', 'isValidStoredCardImage',
+  'getClozeError', 'setCardCloze',
   'cloneCard', 'resolveCardEvent', 'pickWinningCardEvent', 'mergeSyncStates', 'areSyncStatesEqual',
   'applySyncStateToLocal', 'hasPendingSyncWork', 'buildSyncPayload', 'parseSyncPayload',
   'openSyncDb', 'idbSet', 'idbGet', 'idbDelete', 'writeLocalSnapshot', 'persistLocalSnapshot',
@@ -39,7 +41,7 @@ function app(indexedDB = new IDBFactory()) {
   const timers = new Map();
   let nextTimer = 0;
   const context = vm.createContext({
-    indexedDB, URL, URLSearchParams, Response, console,
+    indexedDB, URL, URLSearchParams, Response, console, atob,
     setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; },
     clearTimeout: id => timers.delete(id),
     window: { isSecureContext: true, location: { protocol: 'https:', hostname: 'app.test' } },
@@ -66,6 +68,10 @@ function app(indexedDB = new IDBFactory()) {
     const DEVICE_PROFILE_ID = 'device';
     const SYNC_TOMBSTONE_RETENTION_MS = 180 * 86400000;
     const SYNC_SCHEMA_VERSION = 2;
+    const SYNC_IMAGE_SCHEMA_VERSION = 3;
+    const SYNC_CLOZE_SCHEMA_VERSION = 4;
+    const CLOZE_PLACEHOLDER = '[…]';
+    const CARD_IMAGE_MAX_BYTES = 200 * 1024;
     const SYNC_FIREBASE_CONFLICT_RETRY_LIMIT = 3;
     const now = () => Date.now();
     const createInitialData = () => ({cards:[]});
@@ -138,6 +144,69 @@ function remote(cards) {
   return new Response(JSON.stringify({schemaVersion:2, cards, deletedCardIds:{}}),
     {headers:{etag:'"version"'}});
 }
+
+test('image-only cards survive sync payloads, merges and local snapshots', async () => {
+  const a = await initialized();
+  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=';
+  const picture = {...card('picture'), front:'', back:'', frontImage:image, backImage:image};
+  const legacy = card('text');
+  await seedCards(a, [picture, legacy]);
+
+  const payload = a.buildSyncPayload();
+  assert.equal(payload.schemaVersion, 3);
+  const restored = a.parseSyncPayload(JSON.stringify(payload));
+  assert.equal(restored.cards[0].frontImage, image);
+  assert.equal(restored.cards[0].backImage, image);
+  assert.equal(restored.cards[0].front, '');
+  assert.equal(a.buildSyncPayload({cards:[legacy]}).schemaVersion, 2);
+  assert.equal(a.normalizeCard({...picture, backImage:undefined}), null);
+
+  const edited = {...picture, front:'Front text', updatedAt:picture.updatedAt + 1};
+  delete edited.frontImage;
+  const merged = a.mergeSyncStates(restored, {cards:[edited]});
+  const mergedPicture = merged.cards.find(card => card.id === picture.id);
+  assert.equal(mergedPicture.frontImage, undefined);
+  assert.equal(mergedPicture.backImage, image);
+  assert.equal(a.areSyncStatesEqual(
+    {cards:[{...edited, frontImage:image}]}, {cards:[edited]}
+  ), false);
+
+  const restarted = app(a.database);
+  await restarted.restoreSyncConfig();
+  await restarted.restoreLocalSnapshot();
+  assert.equal(restarted.state.data.cards[0].backImage, image);
+
+  for (const invalid of ['https://example.invalid/image.png', image.replace('image/png', 'image/jpeg'), image + '!!!=', image + 'AAAA'.repeat(70000)]) {
+    assert.throws(() => a.parseSyncPayload(JSON.stringify({
+      ...payload, cards:[{...picture, frontImage:invalid}]
+    })), /ungültiges Bild/);
+  }
+});
+
+test('cloze cards retain their mode in backups, merges and local snapshots', async () => {
+  const a = await initialized();
+  const cloze = {...card('cloze'), front:'Vögel können […].', back:'fliegen', cloze:true};
+  await seedCards(a, [cloze]);
+  const json = a.buildSyncPayload();
+  assert.equal(json.schemaVersion, 4);
+  const restored = a.parseSyncPayload(JSON.stringify(json));
+  assert.equal(restored.cards[0].cloze, true);
+
+  const literal = {...cloze};
+  delete literal.cloze;
+  assert.equal(a.buildSyncPayload({cards:[literal]}).schemaVersion, 2);
+  assert.equal(a.areSyncStatesEqual({cards:[literal]}, restored), false);
+  const newer = {...literal, updatedAt:cloze.updatedAt + 1};
+  assert.equal(a.mergeSyncStates(restored, {cards:[newer]}).cards[0].cloze, undefined);
+  assert.throws(() => a.parseSyncPayload(JSON.stringify({
+    ...json, cards:[{...cloze, front:'Vögel können […]. […]'}]
+  })), /genau einen Platzhalter/);
+
+  const restarted = app(a.database);
+  await restarted.restoreSyncConfig();
+  await restarted.restoreLocalSnapshot();
+  assert.equal(restarted.state.data.cards[0].cloze, true);
+});
 
 test('accounts, databases and the device retain independent snapshots and pending deletions', async () => {
   const a = await initialized();
