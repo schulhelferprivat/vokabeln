@@ -9,7 +9,7 @@ const functionNames = [
   'uid', 'normalizeTimestamp', 'normalizeDeletedCardTimestamps', 'pruneDeletedCardTimestamps',
   'normalizeCardFlair', 'normalizeCard', 'normalizeSyncState', 'getLocalSyncStateSnapshot',
   'hasCardContent', 'setCardImages', 'cardImageMimeType', 'normalizeCardImage', 'isValidStoredCardImage',
-  'getClozeError', 'setCardCloze',
+  'getClozeSide', 'getClozeError', 'setCardCloze',
   'cloneCard', 'resolveCardEvent', 'pickWinningCardEvent', 'mergeSyncStates', 'areSyncStatesEqual',
   'applySyncStateToLocal', 'hasPendingSyncWork', 'buildSyncPayload', 'parseSyncPayload',
   'openSyncDb', 'idbSet', 'idbGet', 'idbDelete', 'writeLocalSnapshot', 'persistLocalSnapshot',
@@ -70,6 +70,7 @@ function app(indexedDB = new IDBFactory()) {
     const SYNC_SCHEMA_VERSION = 2;
     const SYNC_IMAGE_SCHEMA_VERSION = 3;
     const SYNC_CLOZE_SCHEMA_VERSION = 4;
+    const SYNC_BACK_CLOZE_SCHEMA_VERSION = 5;
     const CLOZE_PLACEHOLDER = '[…]';
     const CARD_IMAGE_MAX_BYTES = 200 * 1024;
     const SYNC_FIREBASE_CONFLICT_RETRY_LIMIT = 3;
@@ -191,6 +192,14 @@ test('cloze cards retain their mode in backups, merges and local snapshots', asy
   assert.equal(json.schemaVersion, 4);
   const restored = a.parseSyncPayload(JSON.stringify(json));
   assert.equal(restored.cards[0].cloze, true);
+
+  const backCloze = {...card('back-cloze'), front:'schwimmen', back:'Fische können […].', cloze:'back'};
+  const mixed = a.buildSyncPayload({cards:[cloze, backCloze]});
+  assert.equal(mixed.schemaVersion, 5);
+  assert.deepEqual(Array.from(a.parseSyncPayload(JSON.stringify(mixed)).cards, card => card.cloze), [true, 'back']);
+  assert.throws(() => a.parseSyncPayload(JSON.stringify({
+    ...mixed, cards:[{...backCloze, front:''}]
+  })), /Lösungswort/);
 
   const literal = {...cloze};
   delete literal.cloze;

@@ -1679,32 +1679,57 @@
       overflow: auto;
     }
 
-    .cardImagePicker {
+    .cardTextInput {
+      --card-image-width: clamp(96px, 25vw, 112px);
+      --card-image-height: calc(var(--card-image-width) * .75);
+      position: relative;
       display: flex;
-      flex: 0 0 auto;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      margin-top: 8px;
+      flex-direction: column;
     }
 
-    .cardFrontActions {
+    .editField .cardTextInput {
+      flex: 1 1 auto;
+    }
+
+    .cardTextInput textarea {
+      padding-inline-end: 94px;
+    }
+
+    .cardTextControls {
+      position: absolute;
+      inset-block-start: 8px;
+      inset-inline-end: 8px;
       display: flex;
-      flex: 0 0 auto;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      margin-top: 8px;
+      gap: 6px;
     }
 
-    .cardFrontActions .cardImagePicker {
-      margin-top: 0;
+    .cardTextControls .btn {
+      display: grid;
+      place-items: center;
+      flex: 0 0 36px;
+      height: 36px;
+      min-width: 0;
+      padding: 0;
+      border-radius: var(--radius-sm);
     }
 
-    .cardFrontActions .btn,
-    .cardImagePicker .btn {
-      min-height: 36px;
-      padding: 6px 12px;
+    .cardClipboardButton {
+      font-family: var(--font-emoji);
+    }
+
+    .cardClozeButton[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .cardClozeButton[aria-pressed="true"] span {
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+    }
+
+    .cardImageTarget.is-image-drop-target textarea {
+      outline: 2px dashed var(--accent);
+      outline-offset: -3px;
     }
 
     .cardImagePreview {
@@ -1715,8 +1740,44 @@
       background: var(--surface-muted);
     }
 
+    .cardTextInput.has-card-image textarea {
+      min-height: calc(var(--card-image-height) + 60px);
+      padding-inline-end: calc(var(--card-image-width) + 18px);
+    }
+
+    .cardImageInset {
+      position: absolute;
+      inset-inline-end: 10px;
+      inset-block-end: 8px;
+      width: var(--card-image-width);
+      height: var(--card-image-height);
+      pointer-events: none;
+    }
+
+    .cardImageInset .cardImagePreview {
+      display: block;
+      width: 100%;
+      height: 100%;
+      opacity: .65;
+    }
+
+    .cardImageInset .btn {
+      position: absolute;
+      inset-inline-end: 2px;
+      inset-block-start: 2px;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-emoji);
+      pointer-events: auto;
+    }
+
     .cardImageStatus {
-      flex-basis: 100%;
       margin: 0;
     }
 
@@ -2341,20 +2402,27 @@
       <!-- LIST -->
       <section id="viewList" class="card hide" aria-labelledby="tabList">
         <div class="row inputStack">
-          <div class="col">
-            <textarea id="addFront" class="inputLarge addCardInput" rows="4" placeholder="z.B. gehen" aria-label="Vorderseite"
-              autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
-            <div class="cardFrontActions">
-              <button class="btn" type="button" id="btnAddCloze">Als Lücke markieren</button>
-              <div class="cardImagePicker" id="addFrontImage"></div>
+          <div class="col cardImageTarget">
+            <div class="cardTextInput">
+              <textarea id="addFront" class="inputLarge addCardInput" rows="4" placeholder="z.B. gehen" aria-label="Vorderseite"
+                autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
+              <div class="cardTextControls">
+                <button class="btn cardClozeButton" type="button" id="btnAddCloze"><span aria-hidden="true">[…]</span></button>
+              </div>
+              <div class="cardImageInset" id="addFrontImage"></div>
             </div>
           </div>
         </div>
         <div class="row inputStack">
-          <div class="col">
-            <textarea id="addBack" class="inputLarge addCardInput" rows="4" placeholder="z.B. to go" aria-label="Rückseite"
-              autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
-            <div class="cardImagePicker" id="addBackImage"></div>
+          <div class="col cardImageTarget">
+            <div class="cardTextInput">
+              <textarea id="addBack" class="inputLarge addCardInput" rows="4" placeholder="z.B. to go" aria-label="Rückseite"
+                autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
+              <div class="cardTextControls">
+                <button class="btn cardClozeButton" type="button" id="btnAddBackCloze"><span aria-hidden="true">[…]</span></button>
+              </div>
+              <div class="cardImageInset" id="addBackImage"></div>
+            </div>
             <div class="note formatHint">Formatierung: **fett**, *kursiv*, ~~durchgestrichen~~, `code` · Enter = neue Zeile</div>
           </div>
         </div>
@@ -2436,18 +2504,25 @@
       </div>
     </div>
     <div class="editFields">
-      <div class="editField">
+      <div class="editField cardImageTarget">
         <label for="editFront">Vorderseite</label>
-        <textarea id="editFront" rows="4" autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
-        <div class="cardFrontActions">
-          <button class="btn" type="button" id="btnEditCloze">Als Lücke markieren</button>
-          <div class="cardImagePicker" id="editFrontImage"></div>
+        <div class="cardTextInput">
+          <textarea id="editFront" rows="4" autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
+          <div class="cardTextControls">
+            <button class="btn cardClozeButton" type="button" id="btnEditCloze"><span aria-hidden="true">[…]</span></button>
+          </div>
+          <div class="cardImageInset" id="editFrontImage"></div>
         </div>
       </div>
-      <div class="editField">
+      <div class="editField cardImageTarget">
         <label for="editBack">Rückseite</label>
-        <textarea id="editBack" rows="4" autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
-        <div class="cardImagePicker" id="editBackImage"></div>
+        <div class="cardTextInput">
+          <textarea id="editBack" rows="4" autocomplete="off" spellcheck="true" lang="de-DE"></textarea>
+          <div class="cardTextControls">
+            <button class="btn cardClozeButton" type="button" id="btnEditBackCloze"><span aria-hidden="true">[…]</span></button>
+          </div>
+          <div class="cardImageInset" id="editBackImage"></div>
+        </div>
       </div>
     </div>
     <div class="note formatHint">Formatierung: **fett**, *kursiv*, ~~durchgestrichen~~, `code` · Enter = neue Zeile</div>
@@ -2953,9 +3028,11 @@
       const SYNC_SCHEMA_VERSION = 2;
       const SYNC_IMAGE_SCHEMA_VERSION = 3;
       const SYNC_CLOZE_SCHEMA_VERSION = 4;
+      const SYNC_BACK_CLOZE_SCHEMA_VERSION = 5;
       const CLOZE_PLACEHOLDER = "[…]";
       const CLOZE_WORD_PATTERN = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[-'’][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu;
       const CARD_IMAGE_MAX_FILE_BYTES = 20 * 1024 * 1024;
+      const CARD_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
       const CARD_IMAGE_MAX_BYTES = 200 * 1024;
       const CARD_IMAGE_MAX_DIMENSION = 1200;
       const CARD_CONTENT_REQUIRED = "Bitte füge auf jeder Kartenseite Text oder ein Bild hinzu und wähle ein Flair.";
@@ -3398,7 +3475,8 @@
       }
 
       function isFrontStudyPrompt(card) {
-        return card?.cloze === true || state.promptFront;
+        const side = getClozeSide(card?.cloze);
+        return side ? side === "front" : state.promptFront;
       }
 
       function getVisibleWordForCurrentCard(card = currentCard()) {
@@ -3408,6 +3486,12 @@
         const answerWord = promptFront ? card.back : card.front;
         const visibleWord = state.showingBack ? answerWord : promptWord;
         return String(visibleWord || "").trim();
+      }
+
+      function getSpeakableStudyWord(card) {
+        const visibleWord = getVisibleWordForCurrentCard(card);
+        const englishWord = card.cloze === "back" ? card.front : card.back;
+        return visibleWord === englishWord ? visibleWord : "";
       }
 
       const ENGLISH_SPEECH_DEFAULTS = {
@@ -3708,13 +3792,7 @@
       async function speakCurrentCardWord() {
         const card = currentCard();
         if (!card || !isUsFlair(card.flair) || state.stageSplashActive) return;
-        const promptFront = isFrontStudyPrompt(card);
-        const promptWord = promptFront ? card.front : card.back;
-        const answerWord = promptFront ? card.back : card.front;
-        const visibleWord = state.showingBack ? answerWord : promptWord;
-        const visibleIsBack = visibleWord === card.back;
-        if (!visibleIsBack) return;
-        const text = normalizeEnglishSpeechText(getVisibleWordForCurrentCard(card));
+        const text = normalizeEnglishSpeechText(getSpeakableStudyWord(card));
         if (!text) return;
         if (!("speechSynthesis" in window) || typeof window.SpeechSynthesisUtterance === "undefined") {
           showNotice("Aussprache wird in diesem Browser nicht unterstützt.");
@@ -3726,7 +3804,7 @@
       }
 
       const DUPLICATE_MATCH_THRESHOLD = 0.8;
-      const DUPLICATE_SIDE_LABELS = {
+      const CARD_SIDE_LABELS = {
         front: "Vorderseite",
         back: "Rückseite"
       };
@@ -3908,8 +3986,8 @@
 
       function formatDuplicateMatchLine(match) {
         const prefix = match && match.attemptedIndex ? `Karte ${match.attemptedIndex}: ` : "";
-        const newLabel = DUPLICATE_SIDE_LABELS[match.newSide.key] || "Seite";
-        const existingLabel = DUPLICATE_SIDE_LABELS[match.existingSide.key] || "Seite";
+        const newLabel = CARD_SIDE_LABELS[match.newSide.key] || "Seite";
+        const existingLabel = CARD_SIDE_LABELS[match.existingSide.key] || "Seite";
         const source = formatDuplicateCardPair(match.attemptedCard || {
           front: match.newSide.key === "front" ? match.newSide.value : "",
           back: match.newSide.key === "back" ? match.newSide.value : ""
@@ -3943,17 +4021,30 @@
         return Boolean((front || frontImage) && (back || backImage));
       }
 
+      function getClozeSide(cloze) {
+        if (cloze === true) return "front";
+        return cloze === "back" ? "back" : "";
+      }
+
+      function getActiveCloze(card) {
+        const side = getClozeSide(card.cloze);
+        return side && card[side].includes(CLOZE_PLACEHOLDER) ? card.cloze : undefined;
+      }
+
       function getClozeError({ front, back, cloze }) {
-        if (cloze !== true) return "";
-        const firstGap = front.indexOf(CLOZE_PLACEHOLDER);
-        if (firstGap === -1 || firstGap !== front.lastIndexOf(CLOZE_PLACEHOLDER)) {
+        const side = getClozeSide(cloze);
+        if (!side) return "";
+        const prompt = side === "front" ? front : back;
+        const answer = side === "front" ? back : front;
+        const firstGap = prompt.indexOf(CLOZE_PLACEHOLDER);
+        if (firstGap === -1 || firstGap !== prompt.lastIndexOf(CLOZE_PLACEHOLDER)) {
           return "Eine Lückenkarte braucht genau einen Platzhalter […].";
         }
-        return back.trim() ? "" : "Trage das Lösungswort auf der Rückseite ein.";
+        return answer.trim() ? "" : "Trage das Lösungswort auf der anderen Seite ein.";
       }
 
       function setCardCloze(card, cloze) {
-        if (cloze === true) card.cloze = true;
+        if (getClozeSide(cloze)) card.cloze = cloze;
         else delete card.cloze;
         return card;
       }
@@ -4084,7 +4175,7 @@
         if (!raw) return null;
         const front = String(raw.front || "").trim();
         const back = String(raw.back || "").trim();
-        const cloze = raw.cloze === true;
+        const cloze = raw.cloze;
         const images = {
           frontImage: normalizeCardImage(raw.frontImage),
           backImage: normalizeCardImage(raw.backImage)
@@ -4125,6 +4216,7 @@
         let schemaVersion = SYNC_SCHEMA_VERSION;
         if (normalized.cards.some(card => card.frontImage || card.backImage)) schemaVersion = SYNC_IMAGE_SCHEMA_VERSION;
         if (normalized.cards.some(card => card.cloze)) schemaVersion = SYNC_CLOZE_SCHEMA_VERSION;
+        if (normalized.cards.some(card => card.cloze === "back")) schemaVersion = SYNC_BACK_CLOZE_SCHEMA_VERSION;
         return {
           schemaVersion,
           savedAt: now(),
@@ -4149,7 +4241,8 @@
           throw new Error("Sync-Datei muss ein Objekt mit schemaVersion enthalten.");
         }
         const schemaVersion = Number(parsed.schemaVersion);
-        const supportedVersions = [SYNC_SCHEMA_VERSION, SYNC_IMAGE_SCHEMA_VERSION, SYNC_CLOZE_SCHEMA_VERSION];
+        const supportedVersions = [SYNC_SCHEMA_VERSION, SYNC_IMAGE_SCHEMA_VERSION,
+          SYNC_CLOZE_SCHEMA_VERSION, SYNC_BACK_CLOZE_SCHEMA_VERSION];
         if (!supportedVersions.includes(schemaVersion)) {
           throw new Error(`Nicht unterstützte schemaVersion (${String(parsed.schemaVersion || "leer")}). Unterstützt: ${supportedVersions.join(", ")}.`);
         }
@@ -4164,11 +4257,11 @@
           if (!isValidStoredCardImage(card?.frontImage) || !isValidStoredCardImage(card?.backImage)) {
             throw new Error(`Karte ${index + 1} enthält ein ungültiges Bild.`);
           }
-          if (card?.cloze === true) {
+          if (getClozeSide(card?.cloze)) {
             const error = getClozeError({
               front: String(card.front || ""),
               back: String(card.back || ""),
-              cloze: true
+              cloze: card.cloze
             });
             if (error) throw new Error(`Karte ${index + 1}: ${error}`);
           }
@@ -4400,7 +4493,7 @@
 
       function openSyncDb() {
         return new Promise((resolve, reject) => {
-          const req = indexedDB.open(SYNC_DB_NAME, 3);
+          const req = indexedDB.open(SYNC_DB_NAME, 4);
           let blocked = false;
           req.onupgradeneeded = () => {
             const db = req.result;
@@ -6285,27 +6378,49 @@
         throw new Error("Das Bild konnte nicht verkleinert werden.");
       }
 
+      async function readCardClipboardImage() {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const type = item.types.find(type => CARD_IMAGE_TYPES.includes(type));
+          if (type) return item.getType(type);
+        }
+        return null;
+      }
+
+      function getPastedCardImage(data) {
+        const file = Array.from(data?.files || []).find(file => file.type.startsWith("image/"));
+        if (file) return file;
+        const item = Array.from(data?.items || []).find(item => item.kind === "file" && item.type.startsWith("image/"));
+        return item?.getAsFile();
+      }
+
+      function isCardFileDrag(event) {
+        return event.dataTransfer?.types.includes("Files");
+      }
+
       function createCardImagePicker(container, side) {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.accept = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
-        input.hidden = true;
+        const target = container.closest(".cardImageTarget");
+        const textInput = target.querySelector(".cardTextInput");
+        const textField = textInput.querySelector("textarea");
 
         const preview = document.createElement("img");
         preview.className = "cardImagePreview";
 
-        const choose = document.createElement("button");
-        choose.type = "button";
-        choose.className = "btn";
-        choose.addEventListener("click", () => input.click());
+        const paste = document.createElement("button");
+        paste.type = "button";
+        paste.className = "btn cardClipboardButton";
+        paste.textContent = "📋";
+        paste.title = `Bild aus der Zwischenablage einfügen (${side})`;
+        paste.setAttribute("aria-label", paste.title);
 
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "btn";
-        remove.textContent = "Bild entfernen";
+        remove.textContent = "🗑️";
         remove.setAttribute("aria-label", `Bild der ${side} entfernen`);
 
         const status = document.createElement("p");
+        status.id = `${container.id}Status`;
         status.className = "note cardImageStatus";
         status.setAttribute("role", "status");
 
@@ -6316,9 +6431,8 @@
 
         function render() {
           renderCardImage(preview, value, `Vorschau der ${side}`);
-          choose.textContent = value ? "Bild ersetzen" : "Bild hinzufügen";
-          choose.setAttribute("aria-label", `${choose.textContent} für die ${side}`);
-          remove.classList.toggle("hide", !value);
+          container.classList.toggle("hide", !value);
+          textInput.classList.toggle("has-card-image", Boolean(value));
         }
 
         remove.addEventListener("click", () => {
@@ -6327,16 +6441,25 @@
           value = "";
           status.textContent = "";
           render();
-          choose.focus();
+          paste.focus();
         });
-        input.addEventListener("change", async () => {
-          const file = input.files[0];
-          input.value = "";
-          if (!file || state.profileSwitching) return;
+        async function importImage(file) {
+          if (state.profileSwitching) return;
           const attempt = ++generation;
+          let readingClipboard = !file;
           pending = true;
-          status.textContent = "Bild wird verarbeitet …";
+          status.textContent = readingClipboard ? "Zwischenablage wird gelesen …" : "Bild wird verarbeitet …";
           try {
+            if (readingClipboard) {
+              file = await readCardClipboardImage();
+              if (attempt !== generation) return;
+              if (!file) {
+                status.textContent = "Die Zwischenablage enthält kein Bild im JPG-, PNG- oder WebP-Format.";
+                return;
+              }
+              readingClipboard = false;
+              status.textContent = "Bild wird verarbeitet …";
+            }
             const prepared = await prepareCardImage(file);
             if (attempt !== generation) return;
             value = prepared;
@@ -6344,13 +6467,47 @@
             render();
           } catch (error) {
             if (attempt !== generation) return;
-            status.textContent = error.message && !["EncodingError", "InvalidStateError"].includes(error.name)
-              ? error.message : "Das Bild konnte nicht geöffnet werden.";
+            if (readingClipboard) {
+              status.textContent = "Nutze „Einfügen“ im Textfeld, um ein Bild aus der Zwischenablage zu übernehmen.";
+              textField.focus();
+            } else {
+              status.textContent = error.message && !["EncodingError", "InvalidStateError"].includes(error.name)
+                ? error.message : "Das Bild konnte nicht geöffnet werden.";
+            }
           } finally {
             if (attempt === generation) pending = false;
           }
+        }
+
+        paste.addEventListener("click", () => importImage());
+        target.addEventListener("paste", event => {
+          const image = getPastedCardImage(event.clipboardData);
+          if (!image) return;
+          event.preventDefault();
+          importImage(image);
         });
-        container.append(preview, choose, remove, input, status);
+        target.addEventListener("dragover", event => {
+          if (!isCardFileDrag(event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = state.profileSwitching ? "none" : "copy";
+          target.classList.toggle("is-image-drop-target", !state.profileSwitching);
+        });
+        target.addEventListener("dragleave", event => {
+          if (!target.contains(event.relatedTarget)) target.classList.remove("is-image-drop-target");
+        });
+        target.addEventListener("drop", event => {
+          if (!isCardFileDrag(event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          target.classList.remove("is-image-drop-target");
+          const file = event.dataTransfer.files[0];
+          if (file) importImage(file);
+        });
+        textInput.querySelector(".cardTextControls").appendChild(paste);
+        container.append(preview, remove);
+        textField.setAttribute("aria-describedby", status.id);
+        textInput.after(status);
         render();
         return {
           get pending() { return pending; },
@@ -6362,14 +6519,23 @@
             pending = false;
             originalValue = image;
             value = image;
-            input.value = "";
             status.textContent = "";
+            target.classList.remove("is-image-drop-target");
             render();
           }
         };
       }
 
       function createCardImagePickers(prefix) {
+        const form = el(prefix === "add" ? "viewList" : "editDialog");
+        const preventFileDrop = event => {
+          if (!isCardFileDrag(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "none";
+        };
+        form.addEventListener("dragover", preventFileDrop);
+        form.addEventListener("drop", preventFileDrop);
+
         return {
           front: createCardImagePicker(el(`${prefix}FrontImage`), "Vorderseite"),
           back: createCardImagePicker(el(`${prefix}BackImage`), "Rückseite")
@@ -6383,41 +6549,52 @@
         };
       }
 
-      function createClozeEditor(front, back, button) {
-        let marked = false;
+      function createClozeEditor(front, back, frontButton, backButton) {
+        const fields = { front, back };
+        const buttons = { front: frontButton, back: backButton };
+        let marked;
         let generation = 0;
-        const isActive = () => marked && front.value.includes(CLOZE_PLACEHOLDER);
-        const refresh = () => {
-          button.textContent = isActive() ? "Lücke aufheben" : "Als Lücke markieren";
-        };
+        const read = () => getActiveCloze({ front: front.value, back: back.value, cloze: marked });
 
-        front.addEventListener("input", refresh);
-        button.addEventListener("mousedown", event => {
-          if (document.activeElement === front) event.preventDefault();
-        });
-        button.addEventListener("click", async () => {
+        function refresh() {
+          const activeSide = getClozeSide(read());
+          for (const [side, button] of Object.entries(buttons)) {
+            button.setAttribute("aria-pressed", String(side === activeSide));
+          }
+        }
+
+        async function toggleCloze(side) {
           if (state.profileSwitching) return;
-          if (isActive()) {
-            const word = back.value.trim();
+          const field = fields[side];
+          const answerSide = side === "front" ? "back" : "front";
+          const answerField = fields[answerSide];
+          const answerLabel = CARD_SIDE_LABELS[answerSide];
+          const activeSide = getClozeSide(read());
+          if (activeSide === side) {
+            const word = answerField.value.trim();
             if (!word) {
-              showNotice("Trage das Lösungswort auf der Rückseite ein, um die Lücke aufzuheben.");
+              showNotice(`Trage das Lösungswort auf der ${answerLabel} ein, um die Lücke aufzuheben.`);
               return;
             }
-            const start = front.value.indexOf(CLOZE_PLACEHOLDER);
-            front.setRangeText(word, start, start + CLOZE_PLACEHOLDER.length, "select");
-            marked = false;
+            const start = field.value.indexOf(CLOZE_PLACEHOLDER);
+            field.setRangeText(word, start, start + CLOZE_PLACEHOLDER.length, "select");
+            marked = undefined;
             refresh();
-            front.focus();
+            field.focus();
+            return;
+          }
+          if (activeSide) {
+            showNotice("Hebe die vorhandene Lücke auf, bevor du eine andere markierst.");
             return;
           }
 
-          const sentence = front.value;
-          const selected = sentence.slice(front.selectionStart, front.selectionEnd);
+          const sentence = field.value;
+          const selected = sentence.slice(field.selectionStart, field.selectionEnd);
           const word = selected.trim();
-          const start = front.selectionStart + selected.length - selected.trimStart().length;
+          const start = field.selectionStart + selected.length - selected.trimStart().length;
           if (!word || !Array.from(sentence.matchAll(CLOZE_WORD_PATTERN))
             .some(match => match.index === start && match[0] === word)) {
-            showNotice("Markiere ein ganzes Wort auf der Vorderseite.");
+            showNotice(`Markiere ein ganzes Wort auf der ${CARD_SIDE_LABELS[side]}.`);
             return;
           }
           if (sentence.includes(CLOZE_PLACEHOLDER)) {
@@ -6425,26 +6602,38 @@
             return;
           }
 
-          const originalBack = back.value;
+          const originalAnswer = answerField.value;
           const attempt = generation;
-          if (originalBack.trim() && originalBack.trim() !== word) {
+          if (originalAnswer.trim() && originalAnswer.trim() !== word) {
             const confirmed = await showConfirmDialog(
-              "Der bisherige Text auf der Rückseite wird durch das markierte Wort ersetzt.",
-              { title: "Rückseitentext ersetzen?", okText: "Ersetzen" }
+              `Der bisherige Text auf der ${answerLabel} wird durch das markierte Wort ersetzt.`,
+              { title: `Text auf der ${answerLabel} ersetzen?`, okText: "Ersetzen" }
             );
             if (!confirmed) return;
           }
-          if (attempt !== generation || state.profileSwitching || front.value !== sentence || back.value !== originalBack) return;
-          front.setRangeText(CLOZE_PLACEHOLDER, start, start + word.length, "select");
-          back.value = word;
-          marked = true;
+          if (attempt !== generation || state.profileSwitching || field.value !== sentence ||
+              answerField.value !== originalAnswer) return;
+          field.setRangeText(CLOZE_PLACEHOLDER, start, start + word.length, "select");
+          answerField.value = word;
+          marked = side === "front" ? true : "back";
           refresh();
-          front.focus();
-        });
+          field.focus();
+        }
+
+        for (const [side, field] of Object.entries(fields)) {
+          const button = buttons[side];
+          button.setAttribute("aria-label", `Lücke markieren oder aufheben (${CARD_SIDE_LABELS[side]})`);
+          field.addEventListener("input", refresh);
+          button.addEventListener("mousedown", event => {
+            if (document.activeElement === field) event.preventDefault();
+          });
+          button.addEventListener("click", () => toggleCloze(side));
+        }
+        refresh();
 
         return {
-          get active() { return isActive(); },
-          reset(cloze = false) {
+          get active() { return read(); },
+          reset(cloze) {
             generation++;
             marked = cloze;
             refresh();
@@ -6845,7 +7034,7 @@
           const id = String(card.id || uid());
           const previous = previousById.get(id) || null;
           if (!previous) continue;
-          const nextCard = setCardCloze({ id, front, back, flair }, card.cloze && front.includes(CLOZE_PLACEHOLDER));
+          const nextCard = setCardCloze({ id, front, back, flair }, getActiveCloze({ front, back, cloze: card.cloze }));
           const clozeError = getClozeError(nextCard);
           if (clozeError || !flair || !hasCardContent({ ...previous, front, back })) {
             showNotice(`Karte ${i + 1}: ${clozeError || CARD_CONTENT_REQUIRED}`);
@@ -6980,7 +7169,7 @@
           return;
         }
         if (stageChanged && state.undoRating?.cardId === String(card.id)) state.undoRating = null;
-        if (cloze && !previous.cloze && currentCard()?.id === cardId && !state.awaitingNextTap) {
+        if (cloze && cloze !== previous.cloze && currentCard()?.id === cardId && !state.awaitingNextTap) {
           state.showingBack = false;
         }
         const renderAllCards = syncCardToAllCardsDraft(getEditingCard());
@@ -7407,16 +7596,13 @@
         const answerWord = promptFront ? card.back : card.front;
         const promptImage = promptFront ? card.frontImage : card.backImage;
         const answerImage = promptFront ? card.backImage : card.frontImage;
-        const visibleWord = state.showingBack ? answerWord : promptWord;
         renderStudyCardSide("Front", promptWord, promptImage, promptFront ? "Vorderseite" : "Rückseite");
         renderStudyCardSide("Back", answerWord, answerImage, promptFront ? "Rückseite" : "Vorderseite");
         el("flashFrontHint").textContent = "Tippe, um die andere Seite zu zeigen.";
         if (speakBtn) {
-          const visibleIsBack = visibleWord === card.back;
           const canSpeak = isUsFlair(card.flair)
-            && visibleIsBack
             && !state.stageSplashActive
-            && String(visibleWord || "").trim() !== "";
+            && Boolean(getSpeakableStudyWord(card));
           speakBtn.classList.toggle("hide", !canSpeak);
           speakBtn.disabled = !canSpeak;
           speakBtn.setAttribute("aria-label", "Wort aussprechen");
@@ -7822,8 +8008,8 @@
 
       const addImagePickers = createCardImagePickers("add");
       const editImagePickers = createCardImagePickers("edit");
-      const addClozeEditor = createClozeEditor(el("addFront"), el("addBack"), el("btnAddCloze"));
-      const editClozeEditor = createClozeEditor(el("editFront"), el("editBack"), el("btnEditCloze"));
+      const addClozeEditor = createClozeEditor(el("addFront"), el("addBack"), el("btnAddCloze"), el("btnAddBackCloze"));
+      const editClozeEditor = createClozeEditor(el("editFront"), el("editBack"), el("btnEditCloze"), el("btnEditBackCloze"));
 
       submitAddCard = trackProfileMutation(trackCardFormSave(submitAddCard));
       importJSON = trackProfileMutation(importJSON);

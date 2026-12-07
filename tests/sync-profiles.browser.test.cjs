@@ -206,29 +206,23 @@ test('real directory handles are reused after switching and restarting', {timeou
   });
   await page.click('#tabSettings');
   await page.click('#btnPickSyncFolder');
-  await page.waitForFunction(async () => {
-    const db = await new Promise(resolve => { const req = indexedDB.open('vokabeln-sync-db'); req.onsuccess = () => resolve(req.result); });
-    const record = await new Promise(resolve => { const req = db.transaction('settings').objectStore('settings').get('activeProfile.v1'); req.onsuccess = () => resolve(req.result); });
-    db.close();
-    return record?.kind === 'directory';
-  });
+  await page.waitForFunction(() => document.getElementById('btnPickSyncFolder').classList.contains('primary'));
   const original = await stored(page, 'activeProfile.v1');
+  assert.equal(original.kind, 'directory');
   await page.click('#tabList');
   await page.fill('#addFront', 'Ordnerwort');
   await page.fill('#addBack', 'directory translation');
   const image = await attachImage(page, '#addFrontImage', 'green');
   await page.click('#btnAdd');
-  await page.waitForFunction(async image => {
-    try {
-      const root = await navigator.storage.getDirectory();
-      const directory = await root.getDirectoryHandle('first');
-      const handle = await directory.getFileHandle('vokabeln-datenbank.json');
-      const payload = JSON.parse(await (await handle.getFile()).text());
-      return payload.schemaVersion === 3 && payload.cards[0]?.frontImage === image;
-    } catch {
-      return false;
-    }
-  }, image, {polling:100});
+  await page.waitForFunction(() => document.getElementById('syncStatus').textContent.includes('1 Karte(n) gespeichert'));
+  const payload = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const directory = await root.getDirectoryHandle('first');
+    const handle = await directory.getFileHandle('vokabeln-datenbank.json');
+    return JSON.parse(await (await handle.getFile()).text());
+  });
+  assert.equal(payload.schemaVersion, 3);
+  assert.equal(payload.cards[0]?.frontImage, image);
   await page.click('#tabSettings');
   await page.click('#btnDeviceProfile');
   await expectCards(page, []);
@@ -241,7 +235,7 @@ test('real directory handles are reused after switching and restarting', {timeou
   assert.equal((await activeSnapshotCards(page))[0].frontImage, image);
 });
 
-async function attachImage(page, picker, color, size = 40) {
+async function pngBytes(page, color, size = 40) {
   const encoded = await page.evaluate(({color, size}) => {
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -251,10 +245,30 @@ async function attachImage(page, picker, color, size = 40) {
     ctx.fillRect(0, 0, size, size);
     return canvas.toDataURL('image/png').split(',')[1];
   }, {color, size});
+  return Buffer.from(encoded, 'base64');
+}
+
+async function attachImage(page, picker, color, size = 40) {
+  const buffer = await pngBytes(page, color, size);
   const previous = await page.locator(`${picker} img`).getAttribute('src');
-  await page.locator(`${picker} input`).setInputFiles({
-    name:'figure.png', mimeType:'image/png', buffer:Buffer.from(encoded, 'base64')
-  });
+  const transfer = await createFileTransfer(page, [{name:'figure.png', mimeType:'image/png', buffer}]);
+  const target = page.locator('.cardImageTarget').filter({has:page.locator(picker)}).locator('textarea');
+  await target.dispatchEvent('drop', {dataTransfer:transfer});
+  return waitForImage(page, picker, previous);
+}
+
+async function createFileTransfer(page, files) {
+  const entries = files.map(({name, mimeType, buffer}) => ({name, mimeType, bytes:Array.from(buffer)}));
+  return page.evaluateHandle(entries => {
+    const data = new DataTransfer();
+    for (const {name, mimeType, bytes} of entries) {
+      data.items.add(new File([new Uint8Array(bytes)], name, {type:mimeType}));
+    }
+    return data;
+  }, entries);
+}
+
+async function waitForImage(page, picker, previous = null) {
   await page.waitForFunction(({picker, previous}) => {
     const image = document.querySelector(`${picker} img`);
     return image.getAttribute('src') !== previous && image.complete && image.naturalWidth > 0;
@@ -286,10 +300,11 @@ test('a visual example can be added, replaced and removed from an existing card'
   const replacement = await attachImage(page, '#editFrontImage', 'blue', 1500);
   assert.notEqual(replacement, oldImage);
   assert.equal(await page.locator('#editFrontImage img').evaluate(image => image.naturalWidth), 1200);
-  await page.locator('#editFrontImage input').setInputFiles({
+  const invalid = await createFileTransfer(page, [{
     name:'figure.svg', mimeType:'image/svg+xml', buffer:Buffer.from('<svg></svg>')
-  });
-  await page.waitForFunction(() => document.querySelector('#editFrontImage [role=status]').textContent.includes('JPG'));
+  }]);
+  await page.locator('#editFront').dispatchEvent('drop', {dataTransfer:invalid});
+  await page.waitForFunction(() => document.querySelector('#editFrontImageStatus').textContent.includes('JPG'));
   assert.equal(await page.locator('#editFrontImage img').getAttribute('src'), replacement);
   await page.click('#btnEditSave');
   await page.locator('#editDialog').waitFor({state:'hidden'});
@@ -304,7 +319,9 @@ test('a visual example can be added, replaced and removed from an existing card'
   await page.click('#btnOpenAllCardsSearch');
   assert.equal(await page.locator('#allCardsList img').getAttribute('src'), replacement);
   await page.locator('#allCardsList .allCardsEdit').click();
-  await page.getByRole('button', {name:'Bild der Vorderseite entfernen'}).click();
+  const remove = page.getByRole('button', {name:'Bild der Vorderseite entfernen'});
+  await remove.click();
+  assert.equal(await page.locator('#editFrontImage').isHidden(), true);
   await abortNextSnapshot(page);
   await page.click('#btnEditSave');
   await page.waitForFunction(() => document.querySelector('#noticeText').textContent.includes('noch nicht gespeichert'));
@@ -312,7 +329,7 @@ test('a visual example can be added, replaced and removed from an existing card'
   await page.click('#btnEditCancel');
   assert.equal(await page.locator('#allCardsList img').getAttribute('src'), replacement);
   await page.locator('#allCardsList .allCardsEdit').click();
-  await page.getByRole('button', {name:'Bild der Vorderseite entfernen'}).click();
+  await remove.click();
   await page.click('#btnEditSave');
   await page.locator('#editDialog').waitFor({state:'hidden'});
   assert.equal(await page.locator('#allCardsList img').count(), 0);
@@ -323,6 +340,143 @@ test('a visual example can be added, replaced and removed from an existing card'
   assert.equal(saved.back, 'tree');
   assert.equal(saved.frontImage, undefined);
   assert.equal(saved.stage, 0);
+});
+
+async function writeClipboardImage(page, buffer) {
+  await page.evaluate(bytes => {
+    const image = new Blob([new Uint8Array(bytes)], {type:'image/png'});
+    return navigator.clipboard.write([new ClipboardItem({'image/png':image})]);
+  }, Array.from(buffer));
+}
+
+async function assertTextFieldOverlay(page, selector) {
+  const field = page.locator(selector);
+  const controls = field.locator('..');
+  const clozeButton = controls.locator('.cardClozeButton');
+  const [fieldBox, buttonBox, clozeBox] = await Promise.all([
+    field.boundingBox(),
+    controls.locator('.cardClipboardButton').boundingBox(),
+    clozeButton.boundingBox()
+  ]);
+  const top = buttonBox.y - fieldBox.y;
+  const right = fieldBox.x + fieldBox.width - buttonBox.x - buttonBox.width;
+  const rightPadding = await field.evaluate(input => parseFloat(getComputedStyle(input).paddingRight));
+  assert.ok(top >= 4 && top <= 12);
+  assert.ok(right >= 4 && right <= 12);
+  assert.ok(clozeBox.x + clozeBox.width <= buttonBox.x && clozeBox.y === buttonBox.y);
+  assert.ok(rightPadding >= fieldBox.x + fieldBox.width - clozeBox.x);
+  assert.equal(await clozeButton.textContent(), '[…]');
+  assert.equal(await clozeButton.getAttribute('title'), null);
+}
+
+async function assertImageOverlay(page, selector) {
+  const field = page.locator(selector);
+  const wrapper = field.locator('..');
+  const image = wrapper.locator('.cardImageInset img');
+  const remove = wrapper.locator('.cardImageInset button');
+  const [fieldBox, imageBox, removeBox, clipboardBox] = await Promise.all([
+    field.boundingBox(), image.boundingBox(), remove.boundingBox(),
+    wrapper.locator('.cardClipboardButton').boundingBox()
+  ]);
+  const bottom = fieldBox.y + fieldBox.height - imageBox.y - imageBox.height;
+  const right = fieldBox.x + fieldBox.width - imageBox.x - imageBox.width;
+  assert.ok(bottom >= 4 && bottom <= 12);
+  assert.ok(right >= 4 && right <= 14);
+  assert.ok(imageBox.width >= 94 && imageBox.height >= 70);
+  const rightPadding = await field.evaluate(input => parseFloat(getComputedStyle(input).paddingRight));
+  assert.ok(rightPadding >= right + imageBox.width);
+  assert.ok(clipboardBox.y + clipboardBox.height <= imageBox.y);
+  assert.ok(removeBox.x >= imageBox.x && removeBox.y >= imageBox.y);
+  assert.ok(removeBox.x + removeBox.width <= imageBox.x + imageBox.width);
+  assert.ok(removeBox.y + removeBox.height <= imageBox.y + imageBox.height);
+  assert.equal(await remove.textContent(), '🗑️');
+}
+
+test('drag and clipboard images go to the targeted card side and are saved with the card', {timeout:30000}, async t => {
+  const {page, context} = await setup(t);
+  await page.setViewportSize({width:375, height:667});
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.click('#tabList');
+  await assertTextFieldOverlay(page, '#addFront');
+  await assertTextFieldOverlay(page, '#addBack');
+  assert.equal(await page.getByRole('button', {name:/Bild hinzufügen|Bild ersetzen/}).count(), 0);
+  await page.fill('#addFront', 'Vorderseite mit Bild');
+  await page.fill('#addBack', 'Rückseite mit Bild');
+  const frontPng = await pngBytes(page, 'green', 56);
+  const backPng = await pngBytes(page, 'blue', 82);
+  const transfer = await createFileTransfer(page, [
+    {name:'front.png', mimeType:'image/png', buffer:frontPng},
+    {name:'back.png', mimeType:'image/png', buffer:backPng}
+  ]);
+
+  const ignoredDrop = await page.locator('#btnAdd').evaluate((button, dataTransfer) => !button.dispatchEvent(
+    new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer})
+  ), transfer);
+  assert.equal(ignoredDrop, true);
+  assert.equal(await page.locator('#addFrontImage img').getAttribute('src'), null);
+  assert.equal(await page.locator('#addBackImage img').getAttribute('src'), null);
+
+  await page.locator('#addFront').dispatchEvent('dragover', {dataTransfer:transfer});
+  assert.equal(await page.locator('.is-image-drop-target #addFront').count(), 1);
+  await page.locator('#addFront').dispatchEvent('drop', {dataTransfer:transfer});
+  const frontImage = await waitForImage(page, '#addFrontImage');
+  assert.equal(await page.locator('#addFrontImage img').evaluate(image => image.naturalWidth), 56);
+  assert.equal(await page.locator('.is-image-drop-target').count(), 0);
+
+  await writeClipboardImage(page, backPng);
+  const pasteButton = page.getByRole('button', {name:'Bild aus der Zwischenablage einfügen (Rückseite)'});
+  assert.equal(await pasteButton.textContent(), '📋');
+  await pasteButton.click();
+  const backImage = await waitForImage(page, '#addBackImage');
+  assert.notEqual(backImage, frontImage);
+  await assertImageOverlay(page, '#addFront');
+  await assertImageOverlay(page, '#addBack');
+  await page.getByRole('button', {name:'Bild der Rückseite entfernen'}).click();
+  assert.equal(await page.locator('#addBackImage').isHidden(), true);
+  assert.equal(await page.locator('#addFrontImage img').getAttribute('src'), frontImage);
+  await pasteButton.click();
+  assert.equal(await waitForImage(page, '#addBackImage'), backImage);
+  await page.click('#btnAdd');
+  await page.waitForFunction(() => document.getElementById('addFront').value === '');
+  await page.reload();
+  await page.click('#btnEdit');
+  await assertTextFieldOverlay(page, '#editFront');
+  await assertTextFieldOverlay(page, '#editBack');
+  await assertImageOverlay(page, '#editFront');
+  await assertImageOverlay(page, '#editBack');
+  assert.equal(await page.locator('#editFrontImage img').getAttribute('src'), frontImage);
+  assert.equal(await page.locator('#editBackImage img').getAttribute('src'), backImage);
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'read', {
+      value: async () => { throw new DOMException('Denied', 'NotAllowedError'); }
+    });
+  });
+  await pasteButton.click();
+  await page.waitForFunction(() => document.querySelector('#editBackImageStatus').textContent.includes('Nutze'));
+  assert.equal(await page.locator('#editBack').evaluate(field => field === document.activeElement), true);
+  assert.equal(await page.locator('#editBackImage img').getAttribute('src'), backImage);
+
+  await page.evaluate(() => navigator.clipboard.writeText('Dieser Text bleibt Text.'));
+  await page.locator('#editBack').selectText();
+  await page.keyboard.press('Control+v');
+  assert.equal(await page.inputValue('#editBack'), 'Dieser Text bleibt Text.');
+  await writeClipboardImage(page, frontPng);
+  await page.keyboard.press('Control+v');
+  assert.equal(await waitForImage(page, '#editBackImage', backImage), frontImage);
+  assert.equal(await page.inputValue('#editBack'), 'Dieser Text bleibt Text.');
+
+  const invalid = await createFileTransfer(page, [{
+    name:'shape.svg', mimeType:'image/svg+xml', buffer:Buffer.from('<svg></svg>')
+  }]);
+  await page.locator('#editBackImage').dispatchEvent('drop', {dataTransfer:invalid});
+  await page.waitForFunction(() => document.querySelector('#editBackImageStatus').textContent.includes('JPG'));
+  assert.equal(await page.locator('#editBackImage img').getAttribute('src'), frontImage);
+  await page.click('#btnEditCancel');
+  const [saved] = await activeSnapshotCards(page);
+  assert.equal(saved.frontImage, frontImage);
+  assert.equal(saved.backImage, backImage);
+  assert.equal(saved.back, 'Rückseite mit Bild');
 });
 
 test('image-only cards retry saving, work offline in reverse order and round trip in a backup', {timeout:45000}, async t => {
@@ -394,7 +548,7 @@ test('Firebase carries images in the active profile and clears the image draft o
   assert.equal(await page.locator('#addFrontImage img').getAttribute('src'), null);
 });
 
-async function selectFrontWord(page, selector, word) {
+async function selectCardWord(page, selector, word) {
   await page.locator(selector).evaluate((input, word) => {
     const start = input.value.lastIndexOf(word);
     if (start < 0) throw new Error('Word not found');
@@ -407,11 +561,11 @@ test('a cloze card keeps its selected gap, answers and images after an offline r
   const {page, context} = await setup(t, false, 'allow');
   await page.click('#tabList');
   await page.fill('#addFront', 'Ich warte. Ich warte!');
-  await selectFrontWord(page, '#addFront', 'wart');
+  await selectCardWord(page, '#addFront', 'wart');
   await page.click('#btnAddCloze');
   await page.waitForFunction(() => document.querySelector('#noticeText').textContent.includes('ganzes Wort'));
   await page.click('#btnNoticeOk');
-  await selectFrontWord(page, '#addFront', 'warte');
+  await selectCardWord(page, '#addFront', 'warte');
   await page.click('#btnAddCloze');
   assert.equal(await page.inputValue('#addFront'), 'Ich warte. Ich […]!');
   assert.equal(await page.inputValue('#addBack'), 'warte');
@@ -425,7 +579,7 @@ test('a cloze card keeps its selected gap, answers and images after an offline r
   await page.fill('#addBack', 'warte');
   await page.click('#btnAdd');
   await page.waitForFunction(() => document.querySelector('#addFront').value === '');
-  assert.equal(await page.locator('#btnAddCloze').textContent(), 'Als Lücke markieren');
+  assert.equal(await page.locator('#btnAddCloze').getAttribute('aria-pressed'), 'false');
   const cards = await activeSnapshotCards(page);
   assert.equal(cards[0].cloze, true);
 
@@ -475,14 +629,14 @@ test('converting and undoing a cloze card in the card list preserves its image a
   await page.waitForFunction(() => document.querySelectorAll('.allCardsItem:not([hidden])').length === 1);
   const row = page.locator('.allCardsItem:visible');
   await row.locator('.allCardsEdit').click();
-  await selectFrontWord(page, '#editFront', 'fliegen');
+  await selectCardWord(page, '#editFront', 'fliegen');
   await page.click('#btnEditCloze');
   await page.click('#btnConfirmCancel');
   await page.waitForFunction(() => history.state?.__vokabelnDialogDepth === 2);
   assert.equal(await page.inputValue('#editFront'), 'Vögel fliegen.');
   assert.equal(await page.inputValue('#editBack'), 'Bewegung');
 
-  await selectFrontWord(page, '#editFront', 'fliegen');
+  await selectCardWord(page, '#editFront', 'fliegen');
   await page.click('#btnEditCloze');
   await page.click('#btnConfirmOk');
   await page.waitForFunction(() => document.getElementById('editBack').value === 'fliegen');
@@ -505,7 +659,7 @@ test('converting and undoing a cloze card in the card list preserves its image a
   await page.fill('#allCardsSearch', 'Vögel');
   await page.waitForFunction(() => document.querySelectorAll('.allCardsItem:not([hidden])').length === 1);
   await row.locator('.allCardsEdit').click();
-  assert.equal(await page.locator('#btnEditCloze').textContent(), 'Lücke aufheben');
+  assert.equal(await page.locator('#btnEditCloze').getAttribute('aria-pressed'), 'true');
   await page.click('#btnEditCloze');
   assert.equal(await page.inputValue('#editFront'), 'Vögel fliegen.');
   assert.equal(await page.inputValue('#editBack'), 'fliegen');
@@ -516,4 +670,54 @@ test('converting and undoing a cloze card in the card list preserves its image a
   await undoUpload;
   assert.equal(readBirdCard().cloze, undefined);
   assert.equal(readBirdCard().backImage, image);
+});
+
+test('a gap on the back is learned first and can be changed from the back field', {timeout:30000}, async t => {
+  const {page, context} = await setup(t);
+  await page.setViewportSize({width:375, height:667});
+  await page.click('#tabList');
+  await page.fill('#addBack', 'The fox can jump.');
+  await selectCardWord(page, '#addBack', 'jump');
+  await page.click('#btnAddBackCloze');
+  assert.equal(await page.locator('#btnAddBackCloze').textContent(), '[…]');
+  assert.equal(await page.locator('#btnAddBackCloze').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#btnAddBackCloze span').evaluate(icon => getComputedStyle(icon).textDecorationLine), 'line-through');
+  assert.equal(await page.inputValue('#addFront'), 'jump');
+  assert.equal(await page.inputValue('#addBack'), 'The fox can […].');
+  const frontImage = await attachImage(page, '#addFrontImage', 'purple');
+  const backImage = await attachImage(page, '#addBackImage', 'orange');
+  await page.locator('#addFlairChoice .flag-us').click();
+  await page.click('#btnAdd');
+  await page.waitForFunction(() => document.getElementById('addBack').value === '');
+  assert.equal((await activeSnapshotCards(page))[0].cloze, 'back');
+
+  await context.addInitScript(() => { Math.random = () => .25; });
+  await page.reload();
+  await page.locator('#flashFrontImage').waitFor();
+  assert.equal(await page.locator('#flashFrontWord').textContent(), 'The fox can […].');
+  assert.equal(await page.locator('#flashFrontImage').getAttribute('src'), backImage);
+  assert.equal(await page.locator('#btnSpeak').isHidden(), true);
+  await page.click('#flashcard');
+  await page.locator('#flashBackImage').waitFor();
+  assert.equal(await page.locator('#flashBackWord').textContent(), 'jump');
+  assert.equal(await page.locator('#flashBackImage').getAttribute('src'), frontImage);
+  assert.equal(await page.locator('#btnSpeak').isVisible(), true);
+
+  await page.click('#btnEdit');
+  assert.equal(await page.locator('#btnEditBackCloze').getAttribute('aria-pressed'), 'true');
+  await page.click('#btnEditBackCloze');
+  assert.equal(await page.inputValue('#editBack'), 'The fox can jump.');
+  assert.equal(await page.locator('#btnEditBackCloze span').evaluate(icon => getComputedStyle(icon).textDecorationLine), 'none');
+  await selectCardWord(page, '#editBack', 'fox');
+  await page.click('#btnEditBackCloze');
+  await page.click('#btnConfirmOk');
+  await page.waitForFunction(() => document.getElementById('editFront').value === 'fox');
+  await page.click('#btnEditSave');
+  await page.locator('#editDialog').waitFor({state:'hidden'});
+  const [saved] = await activeSnapshotCards(page);
+  assert.equal(saved.back, 'The […] can jump.');
+  assert.equal(saved.front, 'fox');
+  assert.equal(saved.cloze, 'back');
+  assert.equal(saved.frontImage, frontImage);
+  assert.equal(saved.backImage, backImage);
 });
